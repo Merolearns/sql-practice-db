@@ -98,7 +98,13 @@ def _read_word(text, i):
 
 
 def _skip_parens(text, i):
-    """Skip one balanced (...) group, ignoring parens inside 'strings'."""
+    """Skip one balanced (...) group, ignoring parens inside strings,
+    quoted identifiers, and comments.
+
+    A "(" or ")" inside "a(b", `a)b`, [a(b], a -- comment, or a /* */
+    comment is not a real paren — counting it ends the group early and
+    the practice guard then rejects a plain WITH ... SELECT.
+    """
     n = len(text)
     depth = 0
     while i < n:
@@ -113,6 +119,27 @@ def _skip_parens(text, i):
                     i += 1
                     break
                 i += 1
+            continue
+        if ch in "\"`[":
+            # quoted identifier, same escapes as _skip_identifier
+            closer = {"\"": "\"", "`": "`", "[": "]"}[ch]
+            i += 1
+            while i < n:
+                if text[i] == closer:
+                    if closer == "\"" and text[i + 1:i + 2] == "\"":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            i = n if j == -1 else j + 1
+            continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j == -1 else j + 2
             continue
         if ch == "(":
             depth += 1

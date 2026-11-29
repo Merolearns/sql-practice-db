@@ -131,6 +131,43 @@ def test_practice_accepts_quoted_cte_name(client):
     assert b"200" in resp.data
 
 
+def test_practice_accepts_paren_in_quoted_alias_inside_cte(client):
+    # a "(" inside a double-quoted alias in the CTE body is not a real
+    # paren — the guard used to end the CTE at it and reject the SELECT
+    resp = client.post(
+        "/practice",
+        data={"sql": 'WITH x AS (SELECT name AS "a(b" FROM employees LIMIT 1) '
+                     'SELECT "a(b" FROM x;'},
+    )
+    assert resp.status_code == 200
+    assert b"Only SELECT" not in resp.data
+    assert b"a(b" in resp.data
+
+
+def test_practice_accepts_paren_in_line_comment_inside_cte(client):
+    # a ")" inside a -- comment in the CTE body is not a real paren
+    resp = client.post(
+        "/practice",
+        data={"sql": "WITH x AS (SELECT 1 AS n -- note )\n"
+                     ") SELECT n FROM x;"},
+    )
+    assert resp.status_code == 200
+    assert b"Only SELECT" not in resp.data
+    assert b"1" in resp.data
+
+
+def test_practice_accepts_paren_in_block_comment_inside_cte(client):
+    # a ")" inside a /* */ comment in the CTE body is not a real paren
+    resp = client.post(
+        "/practice",
+        data={"sql": "WITH x AS (SELECT 1 AS n /* note ) */) "
+                     "SELECT n FROM x;"},
+    )
+    assert resp.status_code == 200
+    assert b"Only SELECT" not in resp.data
+    assert b"1" in resp.data
+
+
 def test_practice_rejects_quoted_cte_delete(client):
     # the quoted-name fix must not open a hole: WITH "x" ... DELETE
     # still gets the "Only SELECT" error, not a raw sqlite error
