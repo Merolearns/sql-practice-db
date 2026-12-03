@@ -76,8 +76,16 @@ def main(argv):
 
     want_cols, want_rows = load_expected(expected_path)
     try:
-        cur = sqlite3.connect(DB).execute(query_path.read_text(encoding="utf-8"))
+        # Read-only: on a read-write connection a checked file holding
+        # DROP TABLE ran (and committed) before the no-columns guard
+        # below ever saw it, destroying the practice database.
+        cur = sqlite3.connect(f"file:{DB}?mode=ro", uri=True).execute(
+            query_path.read_text(encoding="utf-8"))
     except sqlite3.Error as e:
+        if "readonly" in str(e).lower():
+            print("your query tried to change the database -- "
+                  "check.py only checks SELECT queries")
+            return 1
         # A learner's broken query used to die with a raw traceback.
         print(f"your query failed to run: {e}")
         return 1

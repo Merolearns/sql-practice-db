@@ -235,6 +235,15 @@ def _statement_keyword(sql):
     return word.upper()
 
 
+def _run_error(exc):
+    # a write attempt on the read-only connection gets the same plain
+    # wording as check.py instead of sqlite's "readonly database"
+    if "readonly" in str(exc).lower():
+        return ("That query tried to change the database — only SELECT "
+                "queries can be run or checked here.")
+    return f"The query failed to run: {exc}"
+
+
 def _run(sql, read_only=False):
     """Run one SELECT and return (columns, rows) — rows capped at 200."""
     con = _connect(read_only=read_only)
@@ -314,7 +323,9 @@ def _check_answer(num):
     check.py, reported as (ok, problems, want_cols, want_rows)."""
     query_path, expected_path = resolve(f"{num:02d}")
     want_cols, want_rows = load_expected(expected_path)
-    cols, rows = _run(query_path.read_text(encoding="utf-8"))
+    # read-only, like the practice route: the file is learner-edited,
+    # and on a read-write connection a DROP in it would run for real
+    cols, rows = _run(query_path.read_text(encoding="utf-8"), read_only=True)
     got_rows = [[str(v) for v in row] for row in rows[:len(want_rows)]]
     problems = []
     if cols != want_cols:
@@ -358,12 +369,12 @@ def query_page(num):
                 ok, problems, _, _ = _check_answer(num)
                 check = (ok, problems)
             except sqlite3.Error as exc:
-                error = f"The query failed to run: {exc}"
+                error = _run_error(exc)
         else:
             try:
-                cols, rows = _run(q["sql"])
+                cols, rows = _run(q["sql"], read_only=True)
             except sqlite3.Error as exc:
-                error = f"The query failed to run: {exc}"
+                error = _run_error(exc)
     return render_template(
         "query.html", q=q, cols=cols, rows=rows,
         check=check, error=error, max_rows=MAX_ROWS,

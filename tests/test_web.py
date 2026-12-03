@@ -297,3 +297,48 @@ def test_practice_rejects_explain_of_a_delete(client):
     )
     assert resp.status_code == 200
     assert b"Only SELECT" in resp.data
+
+
+def test_checker_refuses_drop_and_keeps_db(tmp_path, monkeypatch):
+    # both checker paths ran the learner's file on a read-write
+    # connection, so a file holding DROP TABLE destroyed the practice
+    # database while the checker claimed it only checks SELECTs.
+    # Runs against a tmp copy so a regression can't eat the real db
+    import shutil
+    import sqlite3
+
+    import check
+
+    db_copy = tmp_path / "company.db"
+    shutil.copy(HERE / "company.db", db_copy)
+    monkeypatch.setattr(check, "DB", db_copy)
+    evil = tmp_path / "07_company_stats.sql"
+    evil.write_text("DROP TABLE employees;\n")
+    assert check.main(["check.py", str(evil)]) == 1
+    con = sqlite3.connect(db_copy)
+    assert con.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 200
+    con.close()
+
+
+def test_web_checker_refuses_drop_and_keeps_db(client, tmp_path, monkeypatch):
+    # same hole through the web "Check my answer" path, which re-reads
+    # the learner-edited file from disk
+    import shutil
+    import sqlite3
+
+    import check
+
+    db_copy = tmp_path / "company.db"
+    shutil.copy(HERE / "company.db", db_copy)
+    monkeypatch.setattr(web, "DB", db_copy)
+    monkeypatch.setattr(check, "DB", db_copy)
+    evil = tmp_path / "07_company_stats.sql"
+    evil.write_text("DROP TABLE employees;\n")
+    monkeypatch.setattr(
+        web, "resolve", lambda arg: (evil, HERE / "expected" / "07_company_stats.txt"))
+    resp = client.post("/query/7", data={"action": "check"})
+    assert resp.status_code == 200
+    assert b"tried to change the database" in resp.data
+    con = sqlite3.connect(db_copy)
+    assert con.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 200
+    con.close()
