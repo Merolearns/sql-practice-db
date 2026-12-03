@@ -253,3 +253,47 @@ def test_static_css_served(client):
     resp = client.get("/static/style.css")
     assert resp.status_code == 200
     assert b"--accent" in resp.data
+
+
+def test_practice_accepts_explain_and_values(client):
+    # EXPLAIN and VALUES are read-only too, but the guard only knew
+    # SELECT and WITH ... SELECT, so both got the "Only SELECT" error
+    # even though they run fine on the read-only connection
+    resp = client.post(
+        "/practice",
+        data={"sql": "EXPLAIN SELECT name FROM employees;"},
+    )
+    assert resp.status_code == 200
+    assert b"Only SELECT" not in resp.data
+    assert b"OpenRead" in resp.data  # the query plan itself
+
+    resp = client.post(
+        "/practice",
+        data={"sql": "EXPLAIN QUERY PLAN SELECT name FROM employees;"},
+    )
+    assert resp.status_code == 200
+    assert b"Only SELECT" not in resp.data
+    assert b"SCAN" in resp.data
+
+    resp = client.post("/practice", data={"sql": "VALUES (1), (2);"})
+    assert resp.status_code == 200
+    assert b"Only SELECT" not in resp.data
+    assert b"<td>1</td>" in resp.data
+    assert b"<td>2</td>" in resp.data
+
+
+def test_practice_rejects_explain_of_a_delete(client):
+    # letting EXPLAIN through must not open a hole: the statement
+    # after EXPLAIN still has to be a read-only one
+    resp = client.post(
+        "/practice",
+        data={"sql": "EXPLAIN DELETE FROM employees WHERE id = 1;"},
+    )
+    assert resp.status_code == 200
+    assert b"Only SELECT" in resp.data
+    resp = client.post(
+        "/practice",
+        data={"sql": "EXPLAIN QUERY PLAN WITH x AS (SELECT 1) DELETE FROM employees;"},
+    )
+    assert resp.status_code == 200
+    assert b"Only SELECT" in resp.data

@@ -185,12 +185,23 @@ def _statement_keyword(sql):
     Skips leading whitespace and -- and /* */ comments. For WITH,
     skips the CTE definitions and returns the keyword of the statement
     after them, so WITH ... DELETE is caught here instead of failing
-    on the read-only connection with a raw sqlite error. A statement
+    on the read-only connection with a raw sqlite error. For EXPLAIN,
+    returns the keyword of the explained statement, so EXPLAIN SELECT
+    is allowed but EXPLAIN DELETE is still caught. A statement
     it can't parse returns "" (or the wrong word) and is rejected,
     never allowed.
     """
     i = _skip_ws_comments(sql, 0)
     word, i = _read_word(sql, i)
+    if word.upper() == "EXPLAIN":
+        # EXPLAIN [QUERY PLAN] <statement> — look at the statement
+        i = _skip_ws_comments(sql, i)
+        word, i = _read_word(sql, i)
+        if word.upper() == "QUERY":
+            i = _skip_ws_comments(sql, i)
+            word, i = _read_word(sql, i)  # PLAN
+            i = _skip_ws_comments(sql, i)
+            word, i = _read_word(sql, i)
     if word.upper() != "WITH":
         return word.upper()
     # WITH [RECURSIVE] name [(cols)] AS [NOT] MATERIALIZED (select) [, ...]
@@ -374,10 +385,11 @@ def practice():
         # statement that will actually run.
         if not sql:
             error = "Type a query first — the box is empty."
-        elif _statement_keyword(sql) != "SELECT":
+        elif _statement_keyword(sql) not in ("SELECT", "VALUES"):
             error = ("Only SELECT (and WITH ... SELECT) statements are "
                      "allowed here — no INSERT, UPDATE, DELETE, DROP, "
-                     "or anything that changes the database.")
+                     "or anything that changes the database. VALUES and "
+                     "EXPLAIN of a SELECT work too.")
         else:
             try:
                 cols, rows = _run(sql, read_only=True)
