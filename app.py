@@ -245,13 +245,17 @@ def _run_error(exc):
 
 
 def _run(sql, read_only=False):
-    """Run one SELECT and return (columns, rows) — rows capped at 200."""
+    """Run one SELECT and return (columns, rows, truncated).
+
+    Rows are capped at MAX_ROWS; one extra row is fetched so a result
+    of exactly MAX_ROWS isn't reported as capped when nothing was cut.
+    """
     con = _connect(read_only=read_only)
     try:
         cur = con.execute(sql)
         cols = [d[0] for d in cur.description] if cur.description else []
-        rows = cur.fetchmany(MAX_ROWS)
-        return cols, rows
+        rows = cur.fetchmany(MAX_ROWS + 1)
+        return cols, rows[:MAX_ROWS], len(rows) > MAX_ROWS
     finally:
         con.close()
 
@@ -325,7 +329,7 @@ def _check_answer(num):
     want_cols, want_rows = load_expected(expected_path)
     # read-only, like the practice route: the file is learner-edited,
     # and on a read-write connection a DROP in it would run for real
-    cols, rows = _run(query_path.read_text(encoding="utf-8"), read_only=True)
+    cols, rows, _ = _run(query_path.read_text(encoding="utf-8"), read_only=True)
     got_rows = [[str(v) for v in row] for row in rows[:len(want_rows)]]
     problems = []
     if cols != want_cols:
@@ -361,6 +365,7 @@ def query_page(num):
     if q is None:
         abort(404)
     cols = rows = None
+    truncated = False
     check = None  # (ok, problems) once "Check my answer" is pressed
     error = None
     if request.method == "POST":
@@ -372,11 +377,11 @@ def query_page(num):
                 error = _run_error(exc)
         else:
             try:
-                cols, rows = _run(q["sql"], read_only=True)
+                cols, rows, truncated = _run(q["sql"], read_only=True)
             except sqlite3.Error as exc:
                 error = _run_error(exc)
     return render_template(
-        "query.html", q=q, cols=cols, rows=rows,
+        "query.html", q=q, cols=cols, rows=rows, truncated=truncated,
         check=check, error=error, max_rows=MAX_ROWS,
         prev_q=BY_NUM.get(num - 1), next_q=BY_NUM.get(num + 1),
     )
@@ -388,6 +393,7 @@ def practice():
     if request.method == "GET" and not sql:
         sql = "SELECT name, salary FROM employees\nORDER BY salary DESC\nLIMIT 10;"
     cols = rows = None
+    truncated = False
     error = None
     if request.method == "POST":
         # only SELECT statements, against a read-only connection.
@@ -403,7 +409,7 @@ def practice():
                      "EXPLAIN of a SELECT work too.")
         else:
             try:
-                cols, rows = _run(sql, read_only=True)
+                cols, rows, truncated = _run(sql, read_only=True)
             except sqlite3.Error as exc:
                 if "only execute one statement" in str(exc):
                     # pasting two queries at once is the usual cause;
@@ -416,7 +422,7 @@ def practice():
                     error = f"That didn't run: {exc}"
     return render_template(
         "practice.html", sql=sql, cols=cols, rows=rows,
-        error=error, max_rows=MAX_ROWS,
+        truncated=truncated, error=error, max_rows=MAX_ROWS,
     )
 
 

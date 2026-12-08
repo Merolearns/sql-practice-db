@@ -83,6 +83,20 @@ def test_practice_runs_a_select(client):
     assert b"200" in resp.data
 
 
+def test_capped_note_only_when_rows_were_cut(client):
+    # query 01 returns all 200 employees — exactly the cap, but
+    # complete, so it must not claim rows were hidden
+    resp = client.post("/query/1", data={"action": "run"})
+    assert resp.status_code == 200
+    assert b"capped" not in resp.data
+    resp = client.post(
+        "/practice",
+        data={"sql": "SELECT id FROM employees UNION ALL SELECT 999;"},
+    )
+    assert resp.status_code == 200
+    assert b"capped at 200" in resp.data
+
+
 def test_practice_rejects_a_delete(client):
     resp = client.post(
         "/practice",

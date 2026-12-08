@@ -26,7 +26,7 @@
 
   {% if cols is not none %}
   <h3 class="sub-title">Result — {{ rows | length }} row{{ "s" if rows | length != 1 }}
-    {% if rows | length == max_rows %}(capped at {{ max_rows }}){% endif %}</h3>
+    {% if truncated %}(capped at {{ max_rows }}){% endif %}</h3>
   {% if rows %}
   <div class="table-wrap">
     <table>
