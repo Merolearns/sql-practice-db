@@ -123,6 +123,16 @@ def test_practice_accepts_block_comment_before_select(client):
     assert b"200" in resp.data
 
 
+def test_practice_accepts_bom_before_select(client):
+    # a BOM pasted from a Windows-saved .sql file used to trip the guard
+    resp = client.post("/practice", data={"sql": "\ufeffSELECT 1 AS one"})
+    assert resp.status_code == 200
+    assert b"Only SELECT" not in resp.data
+    # but the BOM must not become a way past the guard
+    resp = client.post("/practice", data={"sql": "\ufeffDELETE FROM employees"})
+    assert b"Only SELECT" in resp.data
+
+
 def test_practice_accepts_with_select(client):
     resp = client.post(
         "/practice",

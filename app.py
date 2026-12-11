@@ -75,10 +75,10 @@ def _connect(read_only=False):
 
 
 def _skip_ws_comments(text, i):
-    """Advance past whitespace, -- line comments and /* */ comments."""
+    """Advance past whitespace, a BOM, -- line comments and /* */ comments."""
     n = len(text)
     while i < n:
-        if text[i].isspace():
+        if text[i].isspace() or text[i] == "\ufeff":
             i += 1
         elif text.startswith("--", i):
             j = text.find("\n", i)
